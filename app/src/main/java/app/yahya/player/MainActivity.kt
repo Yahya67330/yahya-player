@@ -568,11 +568,12 @@ class MainActivity : AppCompatActivity() {
         if (player == null) {
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    30_000, // minBufferMs : garde jusqu'à 30 s en réserve
-                    60_000, // maxBufferMs : charge jusqu'à 60 s quand c'est possible
-                    2_500,  // bufferForPlaybackMs : démarre après 2,5 s de tampon
-                    5_000   // bufferForPlaybackAfterRebufferMs : 5 s après une coupure
+                    20_000, // minBufferMs : garde jusqu'à 20 s en réserve
+                    50_000, // maxBufferMs : charge jusqu'à 50 s quand c'est possible
+                    1_000,  // bufferForPlaybackMs : démarre vite (1 s) -> zapping rapide
+                    2_000   // bufferForPlaybackAfterRebufferMs : 2 s après une coupure
                 )
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
             val dsFactory = OkHttpDataSource.Factory(http())
                 .setUserAgent(userAgent)
