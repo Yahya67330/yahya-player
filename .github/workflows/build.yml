@@ -24,25 +24,19 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK packages
+      - name: Build debug APK
         shell: bash
         run: |
-          set +e
+          set -e
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKM" ] || SDKM="sdkmanager"
-          echo "Using sdkmanager: $SDKM"
-          yes | "$SDKM" --licenses >/dev/null 2>&1
-          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" >/dev/null 2>&1
-          echo "SDK packages step finished."
-          exit 0
-
-      - name: Download Gradle 8.9
-        run: |
+          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager || echo sdkmanager)"
+          echo "sdkmanager = $SDKM"
+          ( yes | "$SDKM" --licenses ) >/dev/null 2>&1 || echo "licenses step skipped"
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" || echo "sdkmanager install skipped"
           curl -sSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o gradle.zip
           unzip -q gradle.zip
-
-      - name: Build debug APK
-        run: ./gradle-8.9/bin/gradle assembleDebug --no-daemon --stacktrace
+          ./gradle-8.9/bin/gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
