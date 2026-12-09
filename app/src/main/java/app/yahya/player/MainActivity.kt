@@ -568,10 +568,10 @@ class MainActivity : AppCompatActivity() {
         if (player == null) {
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    20_000, // minBufferMs : garde jusqu'à 20 s en réserve
+                    15_000, // minBufferMs : garde jusqu'à 15 s en réserve
                     50_000, // maxBufferMs : charge jusqu'à 50 s quand c'est possible
-                    1_000,  // bufferForPlaybackMs : démarre vite (1 s) -> zapping rapide
-                    2_000   // bufferForPlaybackAfterRebufferMs : 2 s après une coupure
+                    500,    // bufferForPlaybackMs : démarre quasi instantanément (0,5 s)
+                    1_500   // bufferForPlaybackAfterRebufferMs : 1,5 s après une coupure
                 )
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()

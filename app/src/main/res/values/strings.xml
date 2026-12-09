@@ -27,7 +27,7 @@
 
     <string name="info_counts">TV : %1$d · Films : %2$d · Séries : %3$d</string>
     <string name="info_none">Aucune playlist chargée. Colle ton lien M3U puis Charger.</string>
-    <string name="info_version">Yahya Player v2.2</string>
+    <string name="info_version">Yahya Player v2.3</string>
 
     <string name="account_title">📺 Mon abonnement</string>
     <string name="mac_label">Adresse MAC : %1$s</string>
