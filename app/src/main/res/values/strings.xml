@@ -19,10 +19,11 @@
     <string name="empty_playlist">Aucune chaîne trouvée dans cette playlist.</string>
     <string name="load_error">Erreur de chargement : %1$s</string>
     <string name="play_error">Lecture impossible : %1$s</string>
+    <string name="reconnecting">Reconnexion… (%1$d)</string>
 
     <string name="info_counts">TV : %1$d · Films : %2$d · Séries : %3$d</string>
     <string name="info_none">Aucune playlist chargée. Colle ton lien M3U puis Charger.</string>
-    <string name="info_version">Yahya Player v1.5</string>
+    <string name="info_version">Yahya Player v1.6</string>
 
     <string name="account_title">📺 Mon abonnement</string>
     <string name="mac_label">Adresse MAC : %1$s</string>

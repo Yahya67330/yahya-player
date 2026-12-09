@@ -54,6 +54,11 @@ class MainActivity : AppCompatActivity() {
     private val favs = HashSet<String>()
     private val hideEpgRunnable = Runnable { b.tvEpg.visibility = View.GONE }
 
+    private var currentChannel: Channel? = null
+    private var playRetries = 0
+    private val maxPlayRetries = 4
+    private val retryRunnable = Runnable { retryCurrent() }
+
     private val prefs by lazy { getSharedPreferences("yahya_player", Context.MODE_PRIVATE) }
 
     private val fav = "⭐"
@@ -558,18 +563,31 @@ class MainActivity : AppCompatActivity() {
                 b.playerView.setFullscreenButtonClickListener { fs -> toggleFullscreen(fs) }
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        b.tvStatus.visibility = View.VISIBLE
-                        b.tvStatus.text = getString(R.string.play_error, error.errorCodeName)
+                        if (playRetries < maxPlayRetries && currentChannel != null) {
+                            playRetries++
+                            b.tvStatus.visibility = View.VISIBLE
+                            b.tvStatus.text = getString(R.string.reconnecting, playRetries)
+                            b.root.removeCallbacks(retryRunnable)
+                            b.root.postDelayed(retryRunnable, 1500)
+                        } else {
+                            b.tvStatus.visibility = View.VISIBLE
+                            b.tvStatus.text = getString(R.string.play_error, error.errorCodeName)
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_READY) {
+                            playRetries = 0
+                            b.tvStatus.visibility = View.GONE
+                        }
                     }
                 })
             }
         }
     }
 
-    private fun play(channel: Channel) {
-        initPlayer()
-        val p = player ?: return
-        val item = MediaItem.Builder()
+    private fun buildItem(channel: Channel): MediaItem =
+        MediaItem.Builder()
             .setUri(channel.url)
             .setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
@@ -579,11 +597,26 @@ class MainActivity : AppCompatActivity() {
                     .build()
             )
             .build()
-        p.setMediaItem(item)
+
+    private fun play(channel: Channel) {
+        initPlayer()
+        val p = player ?: return
+        currentChannel = channel
+        playRetries = 0
+        b.root.removeCallbacks(retryRunnable)
+        p.setMediaItem(buildItem(channel))
         p.prepare()
         p.playWhenReady = true
         b.tvStatus.visibility = View.GONE
         showEpg(channel)
+    }
+
+    private fun retryCurrent() {
+        val ch = currentChannel ?: return
+        val p = player ?: return
+        p.setMediaItem(buildItem(ch))
+        p.prepare()
+        p.playWhenReady = true
     }
 
     private fun toggleFullscreen(fs: Boolean) {
@@ -655,6 +688,8 @@ class MainActivity : AppCompatActivity() {
         seriesList = emptyList()
         selLang.clear()
         selCat.clear()
+        currentChannel = null
+        b.root.removeCallbacks(retryRunnable)
         player?.stop()
         b.tvEpg.visibility = View.GONE
         b.etUrl.setText("")
@@ -662,14 +697,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 20000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "YahyaPlayer/1.3")
+        var lastErr: Exception? = null
+        repeat(3) {
+            try {
+                return@withContext fetchOnce(url)
+            } catch (e: Exception) {
+                lastErr = e
+                try { Thread.sleep(1500L) } catch (_: InterruptedException) {}
+            }
         }
-        try {
-            conn.inputStream.bufferedReader().use { it.readText() }
+        throw lastErr ?: RuntimeException("Erreur inconnue")
+    }
+
+    private fun fetchOnce(url: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "YahyaPlayer/1.6")
+            setRequestProperty("Accept-Encoding", "gzip")
+        }
+        return try {
+            val raw = conn.inputStream
+            val stream = if ((conn.contentEncoding ?: "").contains("gzip", true)) {
+                java.util.zip.GZIPInputStream(raw)
+            } else {
+                raw
+            }
+            stream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
         }
