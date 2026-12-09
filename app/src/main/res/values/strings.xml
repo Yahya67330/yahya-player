@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Yahya Player</string>
+    <string name="search_hint">Rechercher une chaîne…</string>
+    <string name="change_playlist">Playlist</string>
+    <string name="paste_title">Colle ton lien M3U</string>
+    <string name="url_hint">http://… .m3u ou .m3u8</string>
+    <string name="load">Charger</string>
+    <string name="loading">Chargement de la playlist…</string>
+    <string name="paste_hint">Entre l\'adresse de ta playlist puis appuie sur Charger.</string>
+    <string name="enter_url">Entre d\'abord un lien.</string>
+    <string name="empty_playlist">Aucune chaîne trouvée dans cette playlist.</string>
+    <string name="load_error">Erreur de chargement : %1$s</string>
+    <string name="play_error">Lecture impossible : %1$s</string>
+</resources>
