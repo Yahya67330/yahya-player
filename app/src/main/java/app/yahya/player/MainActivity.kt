@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private val selLang = HashMap<Tab, String>()
     private val selCat = HashMap<Tab, String>()
     private val favs = HashSet<String>()
+    private val hideEpgRunnable = Runnable { b.tvEpg.visibility = View.GONE }
 
     private val prefs by lazy { getSharedPreferences("yahya_player", Context.MODE_PRIVATE) }
 
@@ -111,6 +112,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         b.btnClear.setOnClickListener { clearPlaylist() }
+
+        b.swEpg.isChecked = prefs.getBoolean("epg_enabled", true)
+        b.swEpg.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("epg_enabled", checked).apply()
+            if (!checked) {
+                b.tvEpg.removeCallbacks(hideEpgRunnable)
+                b.tvEpg.visibility = View.GONE
+            }
+        }
 
         b.tvMac.text = getString(R.string.mac_label, getOrCreateMac())
         b.btnXtream.setOnClickListener {
@@ -437,7 +447,8 @@ class MainActivity : AppCompatActivity() {
     // ---------- EPG ----------
 
     private fun showEpg(channel: Channel) {
-        if (currentTab != Tab.TV) {
+        b.tvEpg.removeCallbacks(hideEpgRunnable)
+        if (currentTab != Tab.TV || !prefs.getBoolean("epg_enabled", true)) {
             b.tvEpg.visibility = View.GONE
             return
         }
@@ -450,9 +461,11 @@ class MainActivity : AppCompatActivity() {
         b.tvEpg.visibility = View.GONE
         lifecycleScope.launch {
             val lines = fetchShortEpg(xc, sid)
-            if (lines.isNotEmpty() && currentTab == Tab.TV) {
+            if (lines.isNotEmpty() && currentTab == Tab.TV && !isFullscreen) {
                 b.tvEpg.text = lines.joinToString("\n")
+                b.tvEpg.removeCallbacks(hideEpgRunnable)
                 b.tvEpg.visibility = View.VISIBLE
+                b.tvEpg.postDelayed(hideEpgRunnable, 8000)
             } else {
                 b.tvEpg.visibility = View.GONE
             }
@@ -562,6 +575,10 @@ class MainActivity : AppCompatActivity() {
         b.langScroll.visibility = vis
         b.catRow.visibility = vis
         b.listContainer.visibility = vis
+        if (fs) {
+            b.tvEpg.removeCallbacks(hideEpgRunnable)
+            b.tvEpg.visibility = View.GONE
+        }
         applyImmersive(fs)
         if (fs) b.playerView.requestFocus()
     }
