@@ -843,12 +843,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** OkHttp client that resolves host names itself via Cloudflare DNS-over-HTTPS,
-     *  to bypass ISP / router DNS blocking of IPTV domains. */
+    /** OkHttp client that resolves host names itself via Cloudflare DNS-over-HTTPS
+     *  (to bypass ISP / router DNS blocking of IPTV domains), with a fallback to the
+     *  system DNS if DoH is unreachable, and generous timeouts for big playlists. */
     private fun buildDohClient(): OkHttpClient {
         val bootstrap = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
         return try {
             val doh = DnsOverHttps.Builder()
@@ -859,7 +862,16 @@ class MainActivity : AppCompatActivity() {
                     InetAddress.getByName("1.0.0.1")
                 )
                 .build()
-            bootstrap.newBuilder().dns(doh).build()
+            val resilientDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    return try {
+                        doh.lookup(hostname)
+                    } catch (e: Exception) {
+                        okhttp3.Dns.SYSTEM.lookup(hostname)
+                    }
+                }
+            }
+            bootstrap.newBuilder().dns(resilientDns).build()
         } catch (e: Exception) {
             bootstrap
         }
