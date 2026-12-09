@@ -15,24 +15,30 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.recyclerview.widget.LinearLayoutManager
 import app.yahya.player.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.dnsoverhttps.DnsOverHttps
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URI
-import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.Random
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -42,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private var player: ExoPlayer? = null
     private lateinit var adapter: ChannelAdapter
+    private val httpClient: OkHttpClient by lazy { buildDohClient() }
 
     private var liveList: List<Channel> = emptyList()
     private var filmsList: List<Channel> = emptyList()
@@ -535,18 +542,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun httpGet(apiUrl: String): String? {
-        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 12000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "YahyaPlayer/1.3")
-        }
         return try {
-            conn.inputStream.bufferedReader().use { it.readText() }
+            val req = Request.Builder()
+                .url(apiUrl)
+                .header("User-Agent", "YahyaPlayer/1.8")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body?.string()
+            }
         } catch (e: Exception) {
             null
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -562,7 +567,13 @@ class MainActivity : AppCompatActivity() {
                     5_000   // bufferForPlaybackAfterRebufferMs : 5 s après une coupure
                 )
                 .build()
-            player = ExoPlayer.Builder(this).setLoadControl(loadControl).build().also { p ->
+            val dsFactory = OkHttpDataSource.Factory(httpClient)
+                .setUserAgent("YahyaPlayer/1.8")
+            val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
+            player = ExoPlayer.Builder(this)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .setLoadControl(loadControl)
+                .build().also { p ->
                 b.playerView.player = p
                 b.playerView.setFullscreenButtonClickListener { fs -> toggleFullscreen(fs) }
                 p.addListener(object : Player.Listener {
@@ -822,23 +833,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchOnce(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
-            readTimeout = 60000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "YahyaPlayer/1.6")
-            setRequestProperty("Accept-Encoding", "gzip")
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "YahyaPlayer/1.8")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
+            return resp.body?.string() ?: ""
         }
+    }
+
+    /** OkHttp client that resolves host names itself via Cloudflare DNS-over-HTTPS,
+     *  to bypass ISP / router DNS blocking of IPTV domains. */
+    private fun buildDohClient(): OkHttpClient {
+        val bootstrap = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
         return try {
-            val raw = conn.inputStream
-            val stream = if ((conn.contentEncoding ?: "").contains("gzip", true)) {
-                java.util.zip.GZIPInputStream(raw)
-            } else {
-                raw
-            }
-            stream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
+            val doh = DnsOverHttps.Builder()
+                .client(bootstrap)
+                .url("https://1.1.1.1/dns-query".toHttpUrl())
+                .bootstrapDnsHosts(
+                    InetAddress.getByName("1.1.1.1"),
+                    InetAddress.getByName("1.0.0.1")
+                )
+                .build()
+            bootstrap.newBuilder().dns(doh).build()
+        } catch (e: Exception) {
+            bootstrap
         }
     }
 
