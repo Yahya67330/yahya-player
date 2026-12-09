@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private val hideEpgRunnable = Runnable { b.tvEpg.visibility = View.GONE }
 
     private var currentChannel: Channel? = null
+    private var wasPaused = false
     private var playRetries = 0
     private val maxPlayRetries = 4
     private val retryRunnable = Runnable { retryCurrent() }
@@ -604,6 +605,17 @@ class MainActivity : AppCompatActivity() {
                             b.tvStatus.visibility = View.GONE
                         }
                     }
+
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (!playWhenReady) {
+                            wasPaused = true
+                        } else if (wasPaused) {
+                            wasPaused = false
+                            val ch = currentChannel
+                            // Live: on reprend AU DIRECT ; films/séries (VOD) : on reprend là où on en était.
+                            if (ch != null && !ch.isVod) retryCurrent()
+                        }
+                    }
                 })
             }
         }
@@ -625,6 +637,7 @@ class MainActivity : AppCompatActivity() {
         initPlayer()
         val p = player ?: return
         currentChannel = channel
+        wasPaused = false
         playRetries = 0
         b.root.removeCallbacks(retryRunnable)
         p.setMediaItem(buildItem(channel))
