@@ -8,7 +8,9 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -19,8 +21,16 @@ import app.yahya.player.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.Random
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private var seriesList: List<Channel> = emptyList()
 
     private var currentTab = Tab.TV
+    private var isFullscreen = false
     private val selLang = HashMap<Tab, String>()
     private val selCat = HashMap<Tab, String>()
 
@@ -79,8 +90,31 @@ class MainActivity : AppCompatActivity() {
         }
         b.btnClear.setOnClickListener { clearPlaylist() }
 
+        b.tvMac.text = getString(R.string.mac_label, getOrCreateMac())
+        b.btnXtream.setOnClickListener {
+            val url = buildXtreamUrl()
+            if (url != null) {
+                hideKeyboard()
+                loadPlaylist(url)
+            } else {
+                b.settingsInfo.text = getString(R.string.enter_url)
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isFullscreen) {
+                    toggleFullscreen(false)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
         val saved = prefs.getString("m3u_url", "") ?: ""
         b.etUrl.setText(saved)
+        prefillXtream(saved)
         if (saved.isNotEmpty()) {
             loadPlaylist(saved)
         } else {
@@ -123,7 +157,7 @@ class MainActivity : AppCompatActivity() {
             b.settingsPanel.visibility = View.VISIBLE
             b.search.visibility = View.GONE
             updateSettingsInfo()
-            b.etUrl.requestFocus()
+            refreshAccount()
             return
         }
 
@@ -220,12 +254,145 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- Account / MAC / Xtream ----------
+
+    private data class Account(val expiryMillis: Long?, val status: String?)
+
+    private fun getOrCreateMac(): String {
+        var mac = prefs.getString("mac", null)
+        if (mac.isNullOrEmpty()) {
+            val r = Random()
+            val bytes = IntArray(6) { r.nextInt(256) }
+            bytes[0] = (bytes[0] and 0xFE) or 0x02 // locally administered, unicast
+            mac = bytes.joinToString(":") { String.format("%02X", it) }
+            prefs.edit().putString("mac", mac).apply()
+        }
+        return mac
+    }
+
+    private fun refreshAccount() {
+        // Show cached value instantly.
+        showAccount(prefs.getLong("exp_millis", 0L), prefs.getString("exp_status", null))
+        val url = prefs.getString("m3u_url", "") ?: ""
+        if (url.isEmpty()) {
+            b.tvExpiry.text = getString(R.string.exp_unknown)
+            b.tvAccountStatus.text = ""
+            return
+        }
+        if (prefs.getLong("exp_millis", 0L) == 0L) {
+            b.tvExpiry.text = getString(R.string.exp_checking)
+        }
+        lifecycleScope.launch {
+            val acc = fetchAccount(url)
+            if (acc != null && acc.expiryMillis != null) {
+                prefs.edit()
+                    .putLong("exp_millis", acc.expiryMillis)
+                    .putString("exp_status", acc.status)
+                    .apply()
+                showAccount(acc.expiryMillis, acc.status)
+            } else if (prefs.getLong("exp_millis", 0L) == 0L) {
+                b.tvExpiry.text = getString(R.string.exp_unknown)
+            }
+        }
+    }
+
+    private fun showAccount(millis: Long, status: String?) {
+        if (millis > 0L) {
+            val date = SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(millis))
+            val days = ((millis - System.currentTimeMillis()) / 86_400_000L).toInt()
+            when {
+                days < 0 -> {
+                    b.tvExpiry.text = getString(R.string.exp_expired, date)
+                    b.tvExpiry.setTextColor(ContextCompat.getColor(this, R.color.pink))
+                }
+                days <= 7 -> {
+                    b.tvExpiry.text = getString(R.string.exp_soon, date, days)
+                    b.tvExpiry.setTextColor(ContextCompat.getColor(this, R.color.orange))
+                }
+                else -> {
+                    b.tvExpiry.text = getString(R.string.exp_ok, date, days)
+                    b.tvExpiry.setTextColor(ContextCompat.getColor(this, R.color.text))
+                }
+            }
+        }
+        b.tvAccountStatus.text = if (!status.isNullOrEmpty()) getString(R.string.status_label, status) else ""
+    }
+
+    private suspend fun fetchAccount(m3uUrl: String): Account? = withContext(Dispatchers.IO) {
+        try {
+            val uri = URI(m3uUrl)
+            val query = uri.rawQuery ?: return@withContext null
+            val params = query.split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i < 0) null else it.substring(0, i) to
+                    runCatching { URLDecoder.decode(it.substring(i + 1), "UTF-8") }.getOrDefault("")
+            }.toMap()
+            val user = params["username"] ?: return@withContext null
+            val pass = params["password"] ?: return@withContext null
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            val base = "${uri.scheme}://${uri.host}$port"
+            val api = "$base/player_api.php?username=${URLEncoder.encode(user, "UTF-8")}" +
+                "&password=${URLEncoder.encode(pass, "UTF-8")}"
+            val conn = (URL(api).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 12000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "YahyaPlayer/1.2")
+            }
+            val json = try {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+            val ui = JSONObject(json).optJSONObject("user_info") ?: return@withContext null
+            val exp = ui.optString("exp_date", "")
+            val status = ui.optString("status", "")
+            val millis = exp.toLongOrNull()?.let { if (it > 0) it * 1000L else null }
+            Account(millis, if (status.isNotEmpty()) status else null)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun buildXtreamUrl(): String? {
+        var server = b.etServer.text.toString().trim()
+        val user = b.etUser.text.toString().trim()
+        val pass = b.etPass.text.toString().trim()
+        if (server.isEmpty() || user.isEmpty() || pass.isEmpty()) return null
+        if (!server.startsWith("http://", true) && !server.startsWith("https://", true)) {
+            server = "http://$server"
+        }
+        server = server.trimEnd('/')
+        return "$server/get.php?username=${URLEncoder.encode(user, "UTF-8")}" +
+            "&password=${URLEncoder.encode(pass, "UTF-8")}&type=m3u_plus&output=ts"
+    }
+
+    private fun prefillXtream(m3uUrl: String) {
+        try {
+            if (m3uUrl.isEmpty() || !m3uUrl.contains("get.php", true)) return
+            val uri = URI(m3uUrl)
+            val query = uri.rawQuery ?: return
+            val params = query.split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i < 0) null else it.substring(0, i) to
+                    runCatching { URLDecoder.decode(it.substring(i + 1), "UTF-8") }.getOrDefault("")
+            }.toMap()
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            b.etServer.setText("${uri.scheme}://${uri.host}$port")
+            b.etUser.setText(params["username"] ?: "")
+            b.etPass.setText(params["password"] ?: "")
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
     // ---------- Playback ----------
 
     private fun initPlayer() {
         if (player == null) {
             player = ExoPlayer.Builder(this).build().also { p ->
                 b.playerView.player = p
+                b.playerView.setFullscreenButtonClickListener { fs -> toggleFullscreen(fs) }
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         b.tvStatus.visibility = View.VISIBLE
@@ -243,6 +410,32 @@ class MainActivity : AppCompatActivity() {
         p.prepare()
         p.playWhenReady = true
         b.tvStatus.visibility = View.GONE
+    }
+
+    private fun toggleFullscreen(fs: Boolean) {
+        if (currentTab == Tab.SETTINGS) return
+        isFullscreen = fs
+        val vis = if (fs) View.GONE else View.VISIBLE
+        b.header.visibility = vis
+        b.langScroll.visibility = vis
+        b.catScroll.visibility = vis
+        b.listContainer.visibility = vis
+        applyImmersive(fs)
+        if (fs) b.playerView.requestFocus()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersive(fs: Boolean) {
+        window.decorView.systemUiVisibility = if (fs) {
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        } else {
+            View.SYSTEM_UI_FLAG_VISIBLE
+        }
     }
 
     // ---------- Loading ----------

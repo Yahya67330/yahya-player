@@ -22,5 +22,20 @@
 
     <string name="info_counts">TV : %1$d · Films : %2$d · Séries : %3$d</string>
     <string name="info_none">Aucune playlist chargée. Colle ton lien M3U puis Charger.</string>
-    <string name="info_version">Yahya Player v1.1</string>
+    <string name="info_version">Yahya Player v1.2</string>
+
+    <string name="account_title">📺 Mon abonnement</string>
+    <string name="mac_label">Adresse MAC : %1$s</string>
+    <string name="exp_checking">Fin du service IPTV : vérification…</string>
+    <string name="exp_unknown">Fin du service IPTV : inconnue</string>
+    <string name="exp_expired">⚠️ Abonnement EXPIRÉ le %1$s</string>
+    <string name="exp_soon">⚠️ Fin du service IPTV : %1$s (dans %2$d j)</string>
+    <string name="exp_ok">Fin du service IPTV : %1$s (dans %2$d j)</string>
+    <string name="status_label">Statut : %1$s</string>
+
+    <string name="xtream_title">— ou connecte-toi avec tes codes Xtream —</string>
+    <string name="server_hint">Serveur (http://serveur:port)</string>
+    <string name="user_hint">Utilisateur</string>
+    <string name="pass_hint">Mot de passe</string>
+    <string name="xtream_connect">Connexion Xtream</string>
 </resources>
