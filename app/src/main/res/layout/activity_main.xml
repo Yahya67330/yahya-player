@@ -382,11 +382,21 @@
 
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/swEpg"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="22dp"
                     android:checked="true"
                     android:text="@string/epg_toggle"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/swDoh"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:checked="false"
+                    android:text="@string/doh_toggle"
                     android:textColor="@color/text"
                     android:textSize="14sp" />
 

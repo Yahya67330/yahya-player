@@ -27,7 +27,7 @@
 
     <string name="info_counts">TV : %1$d · Films : %2$d · Séries : %3$d</string>
     <string name="info_none">Aucune playlist chargée. Colle ton lien M3U puis Charger.</string>
-    <string name="info_version">Yahya Player v1.9 · DNS-over-HTTPS</string>
+    <string name="info_version">Yahya Player v2.0</string>
 
     <string name="account_title">📺 Mon abonnement</string>
     <string name="mac_label">Adresse MAC : %1$s</string>
@@ -51,4 +51,5 @@
     <string name="epg_current">● En cours : %1$s</string>
     <string name="epg_next">À suivre : %1$s</string>
     <string name="epg_toggle">Afficher le guide (en cours / à suivre)</string>
+    <string name="doh_toggle">Contourner le DNS bloqué (DNS-over-HTTPS) — n\'activer qu\'en cas d\'erreur « unable to resolve host »</string>
 </resources>

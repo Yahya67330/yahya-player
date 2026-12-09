@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private var player: ExoPlayer? = null
     private lateinit var adapter: ChannelAdapter
-    private val httpClient: OkHttpClient by lazy { buildDohClient() }
+    private var httpClientCache: OkHttpClient? = null
+    private val userAgent = "VLC/3.0.20 LibVLC/3.0.20"
 
     private var liveList: List<Channel> = emptyList()
     private var filmsList: List<Channel> = emptyList()
@@ -134,6 +135,12 @@ class MainActivity : AppCompatActivity() {
                 b.tvEpg.removeCallbacks(hideEpgRunnable)
                 b.tvEpg.visibility = View.GONE
             }
+        }
+
+        b.swDoh.isChecked = prefs.getBoolean("doh_enabled", false)
+        b.swDoh.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("doh_enabled", checked).apply()
+            resetHttp()
         }
 
         b.tvMac.text = getString(R.string.mac_label, getOrCreateMac())
@@ -545,9 +552,9 @@ class MainActivity : AppCompatActivity() {
         return try {
             val req = Request.Builder()
                 .url(apiUrl)
-                .header("User-Agent", "YahyaPlayer/1.8")
+                .header("User-Agent", userAgent)
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            http().newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) null else resp.body?.string()
             }
         } catch (e: Exception) {
@@ -567,8 +574,8 @@ class MainActivity : AppCompatActivity() {
                     5_000   // bufferForPlaybackAfterRebufferMs : 5 s après une coupure
                 )
                 .build()
-            val dsFactory = OkHttpDataSource.Factory(httpClient)
-                .setUserAgent("YahyaPlayer/1.8")
+            val dsFactory = OkHttpDataSource.Factory(http())
+                .setUserAgent(userAgent)
             val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
             player = ExoPlayer.Builder(this)
                 .setMediaSourceFactory(mediaSourceFactory)
@@ -835,27 +842,38 @@ class MainActivity : AppCompatActivity() {
     private fun fetchOnce(url: String): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "YahyaPlayer/1.8")
+            .header("User-Agent", userAgent)
             .build()
-        httpClient.newCall(req).execute().use { resp ->
+        http().newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
             return resp.body?.string() ?: ""
         }
     }
 
-    /** OkHttp client that resolves host names itself via Cloudflare DNS-over-HTTPS
-     *  (to bypass ISP / router DNS blocking of IPTV domains), with a fallback to the
-     *  system DNS if DoH is unreachable, and generous timeouts for big playlists. */
-    private fun buildDohClient(): OkHttpClient {
-        val bootstrap = OkHttpClient.Builder()
+    private fun http(): OkHttpClient {
+        return httpClientCache
+            ?: buildClient(prefs.getBoolean("doh_enabled", false)).also { httpClientCache = it }
+    }
+
+    private fun resetHttp() {
+        httpClientCache = null
+        player?.release()
+        player = null
+    }
+
+    /** Default: system DNS (exactly like other IPTV players). If the user turns on DoH,
+     *  resolve via Cloudflare DNS-over-HTTPS with a fallback to the system DNS. */
+    private fun buildClient(useDoh: Boolean): OkHttpClient {
+        val base = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
+        if (!useDoh) return base
         return try {
             val doh = DnsOverHttps.Builder()
-                .client(bootstrap)
+                .client(base)
                 .url("https://1.1.1.1/dns-query".toHttpUrl())
                 .bootstrapDnsHosts(
                     InetAddress.getByName("1.1.1.1"),
@@ -871,9 +889,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            bootstrap.newBuilder().dns(resilientDns).build()
+            base.newBuilder().dns(resilientDns).build()
         } catch (e: Exception) {
-            bootstrap
+            base
         }
     }
 
