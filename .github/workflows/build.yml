@@ -25,8 +25,16 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install SDK packages
+        shell: bash
         run: |
-          yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" >/dev/null || true
+          set +e
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="sdkmanager"
+          echo "Using sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses >/dev/null 2>&1
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" >/dev/null 2>&1
+          echo "SDK packages step finished."
+          exit 0
 
       - name: Download Gradle 8.9
         run: |
