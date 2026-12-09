@@ -687,6 +687,18 @@ class MainActivity : AppCompatActivity() {
             var lastErr = "?"
             for ((idx, u) in candidates.withIndex()) {
                 if (idx > 0) b.settingsInfo.text = getString(R.string.trying_source, hostOf(u))
+
+                // Prefer the lightweight Xtream API (avoids the huge m3u_plus that triggers 502).
+                val xc = parseXtream(u)
+                if (xc != null) {
+                    val apiCh = runCatching { loadXtream(xc) }.getOrNull()
+                    if (apiCh != null && apiCh.isNotEmpty()) {
+                        applyLoaded(apiCh, u)
+                        return@launch
+                    }
+                }
+
+                // Fallback: plain M3U download.
                 val res = runCatching { fetch(u) }
                 if (res.isSuccess) {
                     val all = M3uParser.parse(res.getOrThrow())
@@ -720,6 +732,66 @@ class MainActivity : AppCompatActivity() {
         b.search.setText("")
         b.tvStatus.visibility = View.GONE
         switchTab(Tab.TV)
+    }
+
+    // ---------- Xtream API (léger, évite le 502 du m3u_plus) ----------
+
+    private suspend fun loadXtream(xc: Xc): List<Channel> = withContext(Dispatchers.IO) {
+        val out = ArrayList<Channel>()
+        val liveCats = fetchCats(xc, "get_live_categories")
+        parseStreams(httpGet(apiUrl(xc, "get_live_streams")), xc, liveCats, false, out)
+        val vodCats = fetchCats(xc, "get_vod_categories")
+        parseStreams(httpGet(apiUrl(xc, "get_vod_streams")), xc, vodCats, true, out)
+        out
+    }
+
+    private fun apiUrl(xc: Xc, action: String): String =
+        "${xc.base}/player_api.php?username=${URLEncoder.encode(xc.user, "UTF-8")}" +
+            "&password=${URLEncoder.encode(xc.pass, "UTF-8")}&action=$action"
+
+    private fun fetchCats(xc: Xc, action: String): Map<String, String> {
+        val json = httpGet(apiUrl(xc, action)) ?: return emptyMap()
+        return try {
+            val arr = JSONArray(json)
+            val m = HashMap<String, String>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                m[o.optString("category_id")] = o.optString("category_name")
+            }
+            m
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun parseStreams(
+        json: String?,
+        xc: Xc,
+        cats: Map<String, String>,
+        vod: Boolean,
+        out: MutableList<Channel>
+    ) {
+        if (json.isNullOrEmpty()) return
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = o.optString("stream_id")
+                if (id.isEmpty() || id == "null") continue
+                val name = o.optString("name").ifEmpty { "Chaîne" }
+                val logo = o.optString("stream_icon")
+                val group = cats[o.optString("category_id")] ?: ""
+                val url = if (vod) {
+                    val ext = o.optString("container_extension", "mp4").ifEmpty { "mp4" }
+                    "${xc.base}/movie/${xc.user}/${xc.pass}/$id.$ext"
+                } else {
+                    "${xc.base}/live/${xc.user}/${xc.pass}/$id.ts"
+                }
+                out.add(Channel(name = name, url = url, logo = logo, group = group, isVod = vod))
+            }
+        } catch (e: Exception) {
+            // ignore malformed payloads
+        }
     }
 
     // ---------- Sources (multi + auto failover) ----------
