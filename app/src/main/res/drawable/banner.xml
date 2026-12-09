@@ -4,31 +4,42 @@
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-    <path
-        android:fillColor="#101418"
-        android:pathData="M0,0h320v180h-320z" />
-    <path android:pathData="M40,62m0,10a10,10 0,0 1,10 -10l28,0a10,10 0,0 1,10 10l0,34a10,10 0,0 1,-10 10l-28,0a10,10 0,0 1,-10 -10z">
+
+    <!-- Background -->
+    <path android:pathData="M0,0h320v180h-320z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="40"
-                android:startY="62"
-                android:endX="88"
-                android:endY="116"
-                android:type="linear">
-                <item android:offset="0" android:color="#8B5CF6" />
-                <item android:offset="0.35" android:color="#3B82F6" />
-                <item android:offset="0.7" android:color="#21C274" />
-                <item android:offset="1" android:color="#EF4444" />
-            </gradient>
+                android:angle="270"
+                android:startColor="#2E1246"
+                android:endColor="#120A22"
+                android:type="linear" />
         </aapt:attr>
     </path>
+
+    <!-- Sunset sun -->
+    <path android:pathData="M42,90 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:angle="270"
+                android:startColor="#FFF2A33C"
+                android:centerColor="#FFFF2E88"
+                android:endColor="#FFA64DFF"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+
+    <!-- Retro stripes over the sun -->
+    <path android:fillColor="#140B29" android:pathData="M40,96h100v3h-100z" />
+    <path android:fillColor="#140B29" android:pathData="M40,103h100v4h-100z" />
+    <path android:fillColor="#140B29" android:pathData="M40,112h100v5h-100z" />
+    <path android:fillColor="#140B29" android:pathData="M40,123h100v6h-100z" />
+
+    <!-- Play triangle -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M56,76L56,108L80,92Z" />
-    <path
-        android:fillColor="#F2F5F7"
-        android:pathData="M120,74h140v12h-140z" />
-    <path
-        android:fillColor="#8A94A0"
-        android:pathData="M120,96h100v8h-100z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M74,66L74,106L108,86Z" />
+
+    <!-- Wordmark bars -->
+    <path android:fillColor="#FDEFF6" android:pathData="M170,74h118v14h-118z" />
+    <path android:fillColor="#B99FD1" android:pathData="M170,98h86v9h-86z" />
 </vector>

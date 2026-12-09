@@ -3,36 +3,22 @@ package app.yahya.player
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 
 class ChannelAdapter(
-    private val onClick: (Channel) -> Unit
+    private val isFav: (Channel) -> Boolean,
+    private val onClick: (Channel) -> Unit,
+    private val onToggleFav: (Channel) -> Unit
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
-    private val all = ArrayList<Channel>()
     private val shown = ArrayList<Channel>()
 
     fun submit(list: List<Channel>) {
-        all.clear()
-        all.addAll(list)
         shown.clear()
         shown.addAll(list)
-        notifyDataSetChanged()
-    }
-
-    fun filter(query: String) {
-        val q = query.trim().lowercase()
-        shown.clear()
-        if (q.isEmpty()) {
-            shown.addAll(all)
-        } else {
-            for (c in all) {
-                if (c.name.lowercase().contains(q) || c.group.lowercase().contains(q)) {
-                    shown.add(c)
-                }
-            }
-        }
         notifyDataSetChanged()
     }
 
@@ -51,13 +37,33 @@ class ChannelAdapter(
         } else {
             holder.group.visibility = View.GONE
         }
+
+        if (c.logo.isNotEmpty()) {
+            holder.logo.load(c.logo) {
+                placeholder(R.drawable.ic_logo_placeholder)
+                error(R.drawable.ic_logo_placeholder)
+                crossfade(true)
+            }
+        } else {
+            holder.logo.setImageResource(R.drawable.ic_logo_placeholder)
+        }
+
+        holder.star.visibility = if (isFav(c)) View.VISIBLE else View.GONE
+
         holder.itemView.setOnClickListener { onClick(c) }
+        holder.itemView.setOnLongClickListener {
+            onToggleFav(c)
+            notifyItemChanged(holder.bindingAdapterPosition)
+            true
+        }
     }
 
     override fun getItemCount(): Int = shown.size
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val logo: ImageView = v.findViewById(R.id.channelLogo)
         val name: TextView = v.findViewById(R.id.channelName)
         val group: TextView = v.findViewById(R.id.channelGroup)
+        val star: TextView = v.findViewById(R.id.channelStar)
     }
 }

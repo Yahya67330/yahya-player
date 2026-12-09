@@ -94,23 +94,38 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- Category / genre filter bar -->
-            <HorizontalScrollView
-                android:id="@+id/catScroll"
+            <!-- Category / genre filter bar + mode toggle -->
+            <LinearLayout
+                android:id="@+id/catRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:paddingStart="10dp"
                 android:paddingTop="6dp"
                 android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:scrollbars="none">
+                android:paddingBottom="4dp">
 
-                <LinearLayout
-                    android:id="@+id/catBar"
-                    android:layout_width="wrap_content"
+                <Button
+                    android:id="@+id/btnCatMode"
+                    style="@style/Chip"
+                    android:layout_marginEnd="10dp"
+                    android:text="@string/view_categories" />
+
+                <HorizontalScrollView
+                    android:id="@+id/catScroll"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
+                    android:layout_weight="1"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/catBar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -152,6 +167,20 @@
                         android:id="@+id/playerView"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent" />
+
+                    <TextView
+                        android:id="@+id/tvEpg"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|start"
+                        android:layout_margin="10dp"
+                        android:background="@drawable/bg_epg"
+                        android:lineSpacingExtra="2dp"
+                        android:maxWidth="320dp"
+                        android:padding="10dp"
+                        android:textColor="@color/text"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/tvStatus"

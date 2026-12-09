@@ -35,6 +35,7 @@ import java.util.Random
 class MainActivity : AppCompatActivity() {
 
     private enum class Tab { TV, FILMS, SERIES, SETTINGS }
+    private enum class CatMode { SMART, GROUPS }
 
     private lateinit var b: ActivityMainBinding
     private var player: ExoPlayer? = null
@@ -45,12 +46,15 @@ class MainActivity : AppCompatActivity() {
     private var seriesList: List<Channel> = emptyList()
 
     private var currentTab = Tab.TV
+    private var catMode = CatMode.SMART
     private var isFullscreen = false
     private val selLang = HashMap<Tab, String>()
     private val selCat = HashMap<Tab, String>()
+    private val favs = HashSet<String>()
 
     private val prefs by lazy { getSharedPreferences("yahya_player", Context.MODE_PRIVATE) }
 
+    private val fav = "⭐"
     private val langOrder = listOf(
         "Français", "Arabe", "Anglais", "Espagnol", "Italien",
         "Allemand", "Portugais", "Turc", "Autres"
@@ -61,7 +65,14 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
-        adapter = ChannelAdapter { channel -> play(channel) }
+        favs.clear()
+        favs.addAll(prefs.getStringSet("favs", emptySet()) ?: emptySet())
+
+        adapter = ChannelAdapter(
+            isFav = { favs.contains(it.url) },
+            onClick = { play(it) },
+            onToggleFav = { toggleFav(it) }
+        )
         b.rvChannels.layoutManager = LinearLayoutManager(this)
         b.rvChannels.adapter = adapter
         b.rvChannels.setHasFixedSize(true)
@@ -78,6 +89,17 @@ class MainActivity : AppCompatActivity() {
         b.tabFilms.setOnClickListener { switchTab(Tab.FILMS) }
         b.tabSeries.setOnClickListener { switchTab(Tab.SERIES) }
         b.tabSettings.setOnClickListener { switchTab(Tab.SETTINGS) }
+
+        updateCatModeButton()
+        b.btnCatMode.setOnClickListener {
+            catMode = if (catMode == CatMode.SMART) CatMode.GROUPS else CatMode.SMART
+            updateCatModeButton()
+            if (currentTab != Tab.SETTINGS) {
+                selCat[currentTab] = Categorizer.ALL
+                rebuildCatBar(currentTab)
+                applyFilter()
+            }
+        }
 
         b.btnLoad.setOnClickListener {
             val url = b.etUrl.text.toString().trim()
@@ -122,6 +144,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- Favorites ----------
+
+    private fun toggleFav(c: Channel) {
+        if (favs.contains(c.url)) favs.remove(c.url) else favs.add(c.url)
+        prefs.edit().putStringSet("favs", HashSet(favs)).apply()
+        if (currentTab != Tab.SETTINGS && (selCat[currentTab] == fav)) applyFilter()
+    }
+
     // ---------- Tabs & filters ----------
 
     private fun listFor(tab: Tab): List<Channel> = when (tab) {
@@ -131,8 +161,12 @@ class MainActivity : AppCompatActivity() {
         Tab.SETTINGS -> emptyList()
     }
 
-    private fun labelFor(tab: Tab, c: Channel): String =
+    private fun smartLabel(tab: Tab, c: Channel): String =
         if (tab == Tab.TV) Categorizer.category(c) else Categorizer.genre(c)
+
+    private fun labelFor(tab: Tab, c: Channel): String =
+        if (catMode == CatMode.GROUPS) c.group.ifEmpty { getString(R.string.no_group) }
+        else smartLabel(tab, c)
 
     private fun availableLangs(list: List<Channel>): List<String> {
         val present = list.map { Categorizer.language(it) }.toSet()
@@ -140,9 +174,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun availableCats(tab: Tab, list: List<Channel>): List<String> {
-        val base = if (tab == Tab.TV) Categorizer.CATEGORIES else Categorizer.GENRES
-        val present = list.map { labelFor(tab, it) }.toSet()
-        return listOf(Categorizer.ALL) + base.drop(1).filter { present.contains(it) }
+        val favChip = if (list.any { favs.contains(it.url) }) listOf(fav) else emptyList()
+        return if (catMode == CatMode.GROUPS) {
+            val groups = list.map { it.group.ifEmpty { getString(R.string.no_group) } }
+                .distinct()
+                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+            listOf(Categorizer.ALL) + favChip + groups
+        } else {
+            val base = if (tab == Tab.TV) Categorizer.CATEGORIES else Categorizer.GENRES
+            val present = list.map { smartLabel(tab, it) }.toSet()
+            listOf(Categorizer.ALL) + favChip + base.drop(1).filter { present.contains(it) }
+        }
     }
 
     private fun switchTab(tab: Tab) {
@@ -156,6 +198,7 @@ class MainActivity : AppCompatActivity() {
             b.mediaArea.visibility = View.GONE
             b.settingsPanel.visibility = View.VISIBLE
             b.search.visibility = View.GONE
+            b.tvEpg.visibility = View.GONE
             updateSettingsInfo()
             refreshAccount()
             return
@@ -164,24 +207,31 @@ class MainActivity : AppCompatActivity() {
         b.settingsPanel.visibility = View.GONE
         b.mediaArea.visibility = View.VISIBLE
         b.search.visibility = View.VISIBLE
+        if (tab != Tab.TV) b.tvEpg.visibility = View.GONE
 
-        val list = listFor(tab)
-        val langs = availableLangs(list)
-        val cats = availableCats(tab, list)
+        rebuildLangBar(tab)
+        rebuildCatBar(tab)
+        applyFilter()
+    }
+
+    private fun rebuildLangBar(tab: Tab) {
+        val langs = availableLangs(listFor(tab))
         if ((selLang[tab] ?: Categorizer.ALL) !in langs) selLang[tab] = Categorizer.ALL
-        if ((selCat[tab] ?: Categorizer.ALL) !in cats) selCat[tab] = Categorizer.ALL
-
         buildChipBar(b.langBar, langs, selLang[tab] ?: Categorizer.ALL) { picked ->
             selLang[tab] = picked
             refreshChipSelection(b.langBar, picked)
             applyFilter()
         }
+    }
+
+    private fun rebuildCatBar(tab: Tab) {
+        val cats = availableCats(tab, listFor(tab))
+        if ((selCat[tab] ?: Categorizer.ALL) !in cats) selCat[tab] = Categorizer.ALL
         buildChipBar(b.catBar, cats, selCat[tab] ?: Categorizer.ALL) { picked ->
             selCat[tab] = picked
             refreshChipSelection(b.catBar, picked)
             applyFilter()
         }
-        applyFilter()
     }
 
     private fun applyFilter() {
@@ -191,9 +241,15 @@ class MainActivity : AppCompatActivity() {
         val cat = selCat[tab] ?: Categorizer.ALL
         val q = b.search.text?.toString()?.trim()?.lowercase() ?: ""
         val result = listFor(tab).filter { c ->
-            (lang == Categorizer.ALL || Categorizer.language(c) == lang) &&
-                (cat == Categorizer.ALL || labelFor(tab, c) == cat) &&
-                (q.isEmpty() || c.name.lowercase().contains(q) || c.group.lowercase().contains(q))
+            val langOk = lang == Categorizer.ALL || Categorizer.language(c) == lang
+            val catOk = when (cat) {
+                Categorizer.ALL -> true
+                fav -> favs.contains(c.url)
+                else -> labelFor(tab, c) == cat
+            }
+            val searchOk = q.isEmpty() ||
+                c.name.lowercase().contains(q) || c.group.lowercase().contains(q)
+            langOk && catOk && searchOk
         }
         adapter.submit(result)
         b.emptyView.visibility = if (result.isEmpty()) View.VISIBLE else View.GONE
@@ -206,9 +262,7 @@ class MainActivity : AppCompatActivity() {
         onPick: (String) -> Unit
     ) {
         container.removeAllViews()
-        for (v in values) {
-            container.addView(makeChip(v, v == selected, onPick))
-        }
+        for (v in values) container.addView(makeChip(v, v == selected, onPick))
     }
 
     private fun refreshChipSelection(container: LinearLayout, selected: String) {
@@ -244,6 +298,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun updateCatModeButton() {
+        b.btnCatMode.text = getString(
+            if (catMode == CatMode.SMART) R.string.view_categories else R.string.view_groups
+        )
+    }
+
     private fun updateSettingsInfo() {
         val total = liveList.size + filmsList.size + seriesList.size
         b.settingsInfo.text = if (total == 0) {
@@ -257,21 +317,40 @@ class MainActivity : AppCompatActivity() {
     // ---------- Account / MAC / Xtream ----------
 
     private data class Account(val expiryMillis: Long?, val status: String?)
+    private data class Xc(val base: String, val user: String, val pass: String)
 
     private fun getOrCreateMac(): String {
         var mac = prefs.getString("mac", null)
         if (mac.isNullOrEmpty()) {
             val r = Random()
             val bytes = IntArray(6) { r.nextInt(256) }
-            bytes[0] = (bytes[0] and 0xFE) or 0x02 // locally administered, unicast
+            bytes[0] = (bytes[0] and 0xFE) or 0x02
             mac = bytes.joinToString(":") { String.format("%02X", it) }
             prefs.edit().putString("mac", mac).apply()
         }
         return mac
     }
 
+    private fun parseXtream(url: String): Xc? {
+        return try {
+            if (!url.contains("username", true) || !url.contains("password", true)) return null
+            val uri = URI(url)
+            val query = uri.rawQuery ?: return null
+            val params = query.split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i < 0) null else it.substring(0, i).lowercase() to
+                    runCatching { URLDecoder.decode(it.substring(i + 1), "UTF-8") }.getOrDefault("")
+            }.toMap()
+            val user = params["username"] ?: return null
+            val pass = params["password"] ?: return null
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            Xc("${uri.scheme}://${uri.host}$port", user, pass)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun refreshAccount() {
-        // Show cached value instantly.
         showAccount(prefs.getLong("exp_millis", 0L), prefs.getString("exp_status", null))
         val url = prefs.getString("m3u_url", "") ?: ""
         if (url.isEmpty()) {
@@ -315,35 +394,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        b.tvAccountStatus.text = if (!status.isNullOrEmpty()) getString(R.string.status_label, status) else ""
+        b.tvAccountStatus.text =
+            if (!status.isNullOrEmpty()) getString(R.string.status_label, status) else ""
     }
 
     private suspend fun fetchAccount(m3uUrl: String): Account? = withContext(Dispatchers.IO) {
         try {
-            val uri = URI(m3uUrl)
-            val query = uri.rawQuery ?: return@withContext null
-            val params = query.split("&").mapNotNull {
-                val i = it.indexOf('=')
-                if (i < 0) null else it.substring(0, i) to
-                    runCatching { URLDecoder.decode(it.substring(i + 1), "UTF-8") }.getOrDefault("")
-            }.toMap()
-            val user = params["username"] ?: return@withContext null
-            val pass = params["password"] ?: return@withContext null
-            val port = if (uri.port > 0) ":${uri.port}" else ""
-            val base = "${uri.scheme}://${uri.host}$port"
-            val api = "$base/player_api.php?username=${URLEncoder.encode(user, "UTF-8")}" +
-                "&password=${URLEncoder.encode(pass, "UTF-8")}"
-            val conn = (URL(api).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 12000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "YahyaPlayer/1.2")
-            }
-            val json = try {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                conn.disconnect()
-            }
+            val xc = parseXtream(m3uUrl) ?: return@withContext null
+            val api = "${xc.base}/player_api.php?username=${URLEncoder.encode(xc.user, "UTF-8")}" +
+                "&password=${URLEncoder.encode(xc.pass, "UTF-8")}"
+            val json = httpGet(api) ?: return@withContext null
             val ui = JSONObject(json).optJSONObject("user_info") ?: return@withContext null
             val exp = ui.optString("exp_date", "")
             val status = ui.optString("status", "")
@@ -368,21 +428,102 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun prefillXtream(m3uUrl: String) {
-        try {
-            if (m3uUrl.isEmpty() || !m3uUrl.contains("get.php", true)) return
-            val uri = URI(m3uUrl)
-            val query = uri.rawQuery ?: return
-            val params = query.split("&").mapNotNull {
-                val i = it.indexOf('=')
-                if (i < 0) null else it.substring(0, i) to
-                    runCatching { URLDecoder.decode(it.substring(i + 1), "UTF-8") }.getOrDefault("")
-            }.toMap()
-            val port = if (uri.port > 0) ":${uri.port}" else ""
-            b.etServer.setText("${uri.scheme}://${uri.host}$port")
-            b.etUser.setText(params["username"] ?: "")
-            b.etPass.setText(params["password"] ?: "")
+        val xc = parseXtream(m3uUrl) ?: return
+        b.etServer.setText(xc.base)
+        b.etUser.setText(xc.user)
+        b.etPass.setText(xc.pass)
+    }
+
+    // ---------- EPG ----------
+
+    private fun showEpg(channel: Channel) {
+        if (currentTab != Tab.TV) {
+            b.tvEpg.visibility = View.GONE
+            return
+        }
+        val xc = parseXtream(prefs.getString("m3u_url", "") ?: "")
+        val sid = parseStreamId(channel.url)
+        if (xc == null || sid == null) {
+            b.tvEpg.visibility = View.GONE
+            return
+        }
+        b.tvEpg.visibility = View.GONE
+        lifecycleScope.launch {
+            val lines = fetchShortEpg(xc, sid)
+            if (lines.isNotEmpty() && currentTab == Tab.TV) {
+                b.tvEpg.text = lines.joinToString("\n")
+                b.tvEpg.visibility = View.VISIBLE
+            } else {
+                b.tvEpg.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun parseStreamId(url: String): String? {
+        val m = Regex("/(\\d+)\\.(ts|m3u8|mp4|mkv)").find(url.lowercase())
+        if (m != null) return m.groupValues[1]
+        val seg = url.substringAfterLast('/').substringBefore('?')
+        return if (seg.isNotEmpty() && seg.all { it.isDigit() }) seg else null
+    }
+
+    private suspend fun fetchShortEpg(xc: Xc, streamId: String): List<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val api = "${xc.base}/player_api.php?username=${URLEncoder.encode(xc.user, "UTF-8")}" +
+                    "&password=${URLEncoder.encode(xc.pass, "UTF-8")}" +
+                    "&action=get_short_epg&stream_id=$streamId&limit=2"
+                val json = httpGet(api) ?: return@withContext emptyList()
+                val arr = JSONObject(json).optJSONArray("epg_listings") ?: return@withContext emptyList()
+                val out = ArrayList<String>()
+                for (i in 0 until minOf(arr.length(), 2)) {
+                    val o = arr.getJSONObject(i)
+                    val title = decodeB64(o.optString("title", ""))
+                    if (title.isEmpty()) continue
+                    val start = hhmm(o)
+                    val body = if (start.isEmpty()) title else "$start  $title"
+                    out.add(
+                        if (i == 0) getString(R.string.epg_current, body)
+                        else getString(R.string.epg_next, body)
+                    )
+                }
+                out
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+
+    private fun hhmm(o: JSONObject): String {
+        val ts = o.optString("start_timestamp", "").toLongOrNull()
+        if (ts != null && ts > 0) {
+            return SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(ts * 1000L))
+        }
+        val s = o.optString("start", "")
+        val idx = s.indexOf(' ')
+        return if (idx >= 0 && s.length >= idx + 6) s.substring(idx + 1, idx + 6) else ""
+    }
+
+    private fun decodeB64(s: String): String {
+        if (s.isEmpty()) return ""
+        return try {
+            String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_8).trim()
         } catch (e: Exception) {
-            // ignore
+            s
+        }
+    }
+
+    private fun httpGet(apiUrl: String): String? {
+        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 12000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "YahyaPlayer/1.3")
+        }
+        return try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -410,6 +551,7 @@ class MainActivity : AppCompatActivity() {
         p.prepare()
         p.playWhenReady = true
         b.tvStatus.visibility = View.GONE
+        showEpg(channel)
     }
 
     private fun toggleFullscreen(fs: Boolean) {
@@ -418,7 +560,7 @@ class MainActivity : AppCompatActivity() {
         val vis = if (fs) View.GONE else View.VISIBLE
         b.header.visibility = vis
         b.langScroll.visibility = vis
-        b.catScroll.visibility = vis
+        b.catRow.visibility = vis
         b.listContainer.visibility = vis
         applyImmersive(fs)
         if (fs) b.playerView.requestFocus()
@@ -478,6 +620,7 @@ class MainActivity : AppCompatActivity() {
         selLang.clear()
         selCat.clear()
         player?.stop()
+        b.tvEpg.visibility = View.GONE
         b.etUrl.setText("")
         switchTab(Tab.SETTINGS)
     }
@@ -487,7 +630,7 @@ class MainActivity : AppCompatActivity() {
             connectTimeout = 15000
             readTimeout = 20000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "YahyaPlayer/1.1")
+            setRequestProperty("User-Agent", "YahyaPlayer/1.3")
         }
         try {
             conn.inputStream.bufferedReader().use { it.readText() }
