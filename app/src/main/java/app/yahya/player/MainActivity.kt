@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.recyclerview.widget.LinearLayoutManager
 import app.yahya.player.databinding.ActivityMainBinding
@@ -544,7 +545,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun initPlayer() {
         if (player == null) {
-            player = ExoPlayer.Builder(this).build().also { p ->
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    30_000, // minBufferMs : garde jusqu'à 30 s en réserve
+                    60_000, // maxBufferMs : charge jusqu'à 60 s quand c'est possible
+                    2_500,  // bufferForPlaybackMs : démarre après 2,5 s de tampon
+                    5_000   // bufferForPlaybackAfterRebufferMs : 5 s après une coupure
+                )
+                .build()
+            player = ExoPlayer.Builder(this).setLoadControl(loadControl).build().also { p ->
                 b.playerView.player = p
                 b.playerView.setFullscreenButtonClickListener { fs -> toggleFullscreen(fs) }
                 p.addListener(object : Player.Listener {
@@ -560,7 +569,17 @@ class MainActivity : AppCompatActivity() {
     private fun play(channel: Channel) {
         initPlayer()
         val p = player ?: return
-        p.setMediaItem(MediaItem.fromUri(channel.url))
+        val item = MediaItem.Builder()
+            .setUri(channel.url)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(3_000)   // rester ~3 s derrière le direct
+                    .setMinPlaybackSpeed(0.97f)
+                    .setMaxPlaybackSpeed(1.03f)  // accélère un peu pour rattraper le live
+                    .build()
+            )
+            .build()
+        p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
         b.tvStatus.visibility = View.GONE
