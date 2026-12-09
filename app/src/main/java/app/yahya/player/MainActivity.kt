@@ -22,6 +22,7 @@ import app.yahya.player.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
@@ -150,6 +151,8 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        rebuildSources()
+
         val saved = prefs.getString("m3u_url", "") ?: ""
         b.etUrl.setText(saved)
         prefillXtream(saved)
@@ -215,6 +218,7 @@ class MainActivity : AppCompatActivity() {
             b.settingsPanel.visibility = View.VISIBLE
             b.search.visibility = View.GONE
             b.tvEpg.visibility = View.GONE
+            rebuildSources()
             updateSettingsInfo()
             refreshAccount()
             return
@@ -652,37 +656,145 @@ class MainActivity : AppCompatActivity() {
     // ---------- Loading ----------
 
     private fun loadPlaylist(url: String) {
-        b.settingsInfo.text = getString(R.string.loading)
-        b.tvStatus.visibility = View.VISIBLE
-        b.tvStatus.text = getString(R.string.loading)
         lifecycleScope.launch {
-            val result = runCatching { fetch(url) }
-            result.onSuccess { text ->
-                val all = M3uParser.parse(text)
-                if (all.isEmpty()) {
-                    switchTab(Tab.SETTINGS)
-                    b.settingsInfo.text = getString(R.string.empty_playlist)
+            b.settingsInfo.text = getString(R.string.loading)
+            b.tvStatus.visibility = View.VISIBLE
+            b.tvStatus.text = getString(R.string.loading)
+
+            // Primary source first, then every other saved source as automatic backup.
+            val candidates = ArrayList<String>()
+            candidates.add(url)
+            for (s in loadSources()) if (s.url != url) candidates.add(s.url)
+
+            var lastErr = "?"
+            for ((idx, u) in candidates.withIndex()) {
+                if (idx > 0) b.settingsInfo.text = getString(R.string.trying_source, hostOf(u))
+                val res = runCatching { fetch(u) }
+                if (res.isSuccess) {
+                    val all = M3uParser.parse(res.getOrThrow())
+                    if (all.isNotEmpty()) {
+                        applyLoaded(all, u)
+                        return@launch
+                    }
+                    lastErr = getString(R.string.empty_playlist)
                 } else {
-                    liveList = all.filter { !it.isVod }
-                    val vod = all.filter { it.isVod }
-                    seriesList = vod.filter { Categorizer.isSeries(it) }
-                    filmsList = vod.filterNot { Categorizer.isSeries(it) }
-                    prefs.edit().putString("m3u_url", url).apply()
-                    selLang.clear()
-                    selCat.clear()
-                    b.search.setText("")
-                    b.tvStatus.visibility = View.GONE
-                    switchTab(Tab.TV)
+                    lastErr = res.exceptionOrNull()?.message ?: "?"
                 }
-            }.onFailure { e ->
-                switchTab(Tab.SETTINGS)
-                b.settingsInfo.text = getString(R.string.load_error, e.message ?: "?")
+            }
+            switchTab(Tab.SETTINGS)
+            b.settingsInfo.text = if (candidates.size > 1) {
+                getString(R.string.all_sources_failed) + "\n" + lastErr
+            } else {
+                getString(R.string.load_error, lastErr)
             }
         }
     }
 
+    private fun applyLoaded(all: List<Channel>, url: String) {
+        liveList = all.filter { !it.isVod }
+        val vod = all.filter { it.isVod }
+        seriesList = vod.filter { Categorizer.isSeries(it) }
+        filmsList = vod.filterNot { Categorizer.isSeries(it) }
+        prefs.edit().putString("m3u_url", url).apply()
+        addSource(url)
+        selLang.clear()
+        selCat.clear()
+        b.search.setText("")
+        b.tvStatus.visibility = View.GONE
+        switchTab(Tab.TV)
+    }
+
+    // ---------- Sources (multi + auto failover) ----------
+
+    private data class Source(val name: String, val url: String)
+
+    private fun hostOf(url: String): String = try {
+        URI(url).host ?: url
+    } catch (e: Exception) {
+        url
+    }
+
+    private fun loadSources(): List<Source> {
+        val raw = prefs.getString("sources", "") ?: ""
+        if (raw.isEmpty()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<Source>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val u = o.optString("u", "")
+                if (u.isNotEmpty()) out.add(Source(o.optString("n", hostOf(u)), u))
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveSources(list: List<Source>) {
+        val arr = JSONArray()
+        for (s in list) {
+            arr.put(JSONObject().put("n", s.name).put("u", s.url))
+        }
+        prefs.edit().putString("sources", arr.toString()).apply()
+    }
+
+    private fun addSource(url: String) {
+        val list = loadSources().toMutableList()
+        if (list.none { it.url == url }) {
+            list.add(0, Source(hostOf(url), url))
+            while (list.size > 6) list.removeAt(list.size - 1)
+            saveSources(list)
+        }
+        rebuildSources()
+    }
+
+    private fun removeSource(url: String) {
+        val list = loadSources().toMutableList()
+        list.removeAll { it.url == url }
+        saveSources(list)
+        rebuildSources()
+    }
+
+    private fun rebuildSources() {
+        val list = loadSources()
+        b.sourcesBar.removeAllViews()
+        if (list.isEmpty()) {
+            b.sourcesTitle.visibility = View.GONE
+            b.sourcesHint.visibility = View.GONE
+            return
+        }
+        b.sourcesTitle.visibility = View.VISIBLE
+        b.sourcesHint.visibility = View.VISIBLE
+        val active = prefs.getString("m3u_url", "") ?: ""
+        for (s in list) {
+            val btn = Button(this)
+            btn.text = if (s.url == active) "● ${s.name}" else s.name
+            btn.isAllCaps = false
+            btn.setTextColor(0xFFFFFFFF.toInt())
+            btn.setBackgroundResource(
+                if (s.url == active) R.drawable.bg_tab_selected else R.drawable.bg_tab_default
+            )
+            btn.stateListAnimator = null
+            btn.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            btn.setPadding(dp(16), dp(10), dp(16), dp(10))
+            btn.textSize = 14f
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = dp(8)
+            btn.layoutParams = lp
+            btn.setOnClickListener { loadPlaylist(s.url) }
+            btn.setOnLongClickListener { removeSource(s.url); true }
+            b.sourcesBar.addView(btn)
+        }
+    }
+
     private fun clearPlaylist() {
+        val active = prefs.getString("m3u_url", "") ?: ""
         prefs.edit().remove("m3u_url").apply()
+        if (active.isNotEmpty()) removeSource(active)
         liveList = emptyList()
         filmsList = emptyList()
         seriesList = emptyList()
