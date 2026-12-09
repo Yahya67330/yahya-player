@@ -2,7 +2,8 @@ package app.yahya.player
 
 /**
  * Minimal but robust parser for extended M3U playlists (#EXTM3U / #EXTINF).
- * Reads channel name, logo, group and the stream URL that follows each #EXTINF line.
+ * Reads channel name, logo, group and the stream URL that follows each #EXTINF line,
+ * and classifies each entry as live TV or VOD (films/series).
  */
 object M3uParser {
 
@@ -23,7 +24,6 @@ object M3uParser {
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     pendingLogo = attr(line, "tvg-logo")
                     pendingGroup = attr(line, "group-title")
-                    // Channel name is the text after the last comma on the EXTINF line.
                     val comma = line.indexOf(',')
                     pendingName = if (comma >= 0 && comma < line.length - 1) {
                         line.substring(comma + 1).trim()
@@ -34,17 +34,17 @@ object M3uParser {
                     hasInfo = true
                 }
 
-                line.startsWith("#") -> { /* other directives (#EXTGRP, #EXTVLCOPT, ...) ignored */ }
+                line.startsWith("#") -> { /* other directives ignored */ }
 
                 else -> {
-                    // A URL line.
                     val name = if (hasInfo && pendingName.isNotEmpty()) pendingName else line
                     channels.add(
                         Channel(
                             name = name,
                             url = line,
                             logo = pendingLogo,
-                            group = pendingGroup
+                            group = pendingGroup,
+                            isVod = classifyVod(line, pendingGroup)
                         )
                     )
                     pendingName = ""
@@ -55,6 +55,16 @@ object M3uParser {
             }
         }
         return channels
+    }
+
+    /** Heuristic: is this entry a film / VOD (true) or live TV (false)? */
+    private fun classifyVod(url: String, group: String): Boolean {
+        val u = url.lowercase()
+        val g = group.lowercase()
+        if (u.contains("/movie/") || u.contains("/vod/") || u.contains("/series/")) return true
+        if (u.endsWith(".mp4") || u.endsWith(".mkv") || u.endsWith(".avi") || u.endsWith(".m4v")) return true
+        val keys = listOf("film", "movie", "vod", "cinema", "cinéma", "serie", "série", "replay")
+        return keys.any { g.contains(it) }
     }
 
     private fun attr(line: String, key: String): String {

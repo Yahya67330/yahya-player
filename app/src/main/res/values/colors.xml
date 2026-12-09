@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF101418</color>
-    <color name="surface">#FF1B2129</color>
-    <color name="accent">#FF21C274</color>
-    <color name="text">#FFF2F5F7</color>
-    <color name="hint">#FF8A94A0</color>
-    <color name="focus">#FF2A6E4E</color>
+    <!-- GTA VI sunset palette -->
+    <color name="bg">#FF160D27</color>
+    <color name="bg_top">#FF2E1246</color>
+    <color name="bg_bottom">#FF120A22</color>
+    <color name="surface">#FF241536</color>
+    <color name="surface2">#FF33203F</color>
+
+    <color name="pink">#FFFF2E88</color>
+    <color name="orange">#FFFF7A33</color>
+    <color name="purple">#FFA64DFF</color>
+    <color name="teal">#FF2BD4C4</color>
+
+    <color name="accent">#FFFF2E88</color>
+    <color name="text">#FFFDEFF6</color>
+    <color name="hint">#FFB99FD1</color>
+    <color name="focus">#FFFF2E88</color>
 </resources>

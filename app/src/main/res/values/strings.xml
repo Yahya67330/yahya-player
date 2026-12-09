@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Yahya Player</string>
-    <string name="search_hint">Rechercher une chaîne…</string>
-    <string name="change_playlist">Playlist</string>
-    <string name="paste_title">Colle ton lien M3U</string>
+
+    <string name="tab_tv">TV</string>
+    <string name="tab_films">Films</string>
+    <string name="tab_series">Séries</string>
+    <string name="tab_settings">Paramètres</string>
+
+    <string name="search_hint">Rechercher…</string>
+    <string name="empty_here">Rien à afficher ici.</string>
+
+    <string name="paste_title">Lien de ta playlist (M3U)</string>
     <string name="url_hint">http://… .m3u ou .m3u8</string>
     <string name="load">Charger</string>
+    <string name="clear">Effacer</string>
     <string name="loading">Chargement de la playlist…</string>
-    <string name="paste_hint">Entre l\'adresse de ta playlist puis appuie sur Charger.</string>
     <string name="enter_url">Entre d\'abord un lien.</string>
     <string name="empty_playlist">Aucune chaîne trouvée dans cette playlist.</string>
     <string name="load_error">Erreur de chargement : %1$s</string>
     <string name="play_error">Lecture impossible : %1$s</string>
+
+    <string name="info_counts">TV : %1$d · Films : %2$d · Séries : %3$d</string>
+    <string name="info_none">Aucune playlist chargée. Colle ton lien M3U puis Charger.</string>
+    <string name="info_version">Yahya Player v1.1</string>
 </resources>
