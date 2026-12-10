@@ -11,10 +11,13 @@ import coil.load
 class ChannelAdapter(
     private val isFav: (Channel) -> Boolean,
     private val onClick: (Channel) -> Unit,
-    private val onToggleFav: (Channel) -> Unit
+    private val onToggleFav: (Channel) -> Unit,
+    private val onDoubleClick: (Channel) -> Unit = {}
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
     private val shown = ArrayList<Channel>()
+    private var lastClickTime = 0L
+    private var lastClickPos = -1
 
     fun submit(list: List<Channel>) {
         shown.clear()
@@ -50,7 +53,19 @@ class ChannelAdapter(
 
         holder.star.visibility = if (isFav(c)) View.VISIBLE else View.GONE
 
-        holder.itemView.setOnClickListener { onClick(c) }
+        holder.itemView.setOnClickListener {
+            val now = System.currentTimeMillis()
+            val pos = holder.bindingAdapterPosition
+            if (pos == lastClickPos && now - lastClickTime < 350) {
+                lastClickTime = 0L
+                lastClickPos = -1
+                onDoubleClick(c)
+            } else {
+                lastClickTime = now
+                lastClickPos = pos
+                onClick(c)
+            }
+        }
         holder.itemView.setOnLongClickListener {
             onToggleFav(c)
             notifyItemChanged(holder.bindingAdapterPosition)

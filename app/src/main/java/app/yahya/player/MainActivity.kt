@@ -88,7 +88,8 @@ class MainActivity : AppCompatActivity() {
         adapter = ChannelAdapter(
             isFav = { favs.contains(it.url) },
             onClick = { play(it) },
-            onToggleFav = { toggleFav(it) }
+            onToggleFav = { toggleFav(it) },
+            onDoubleClick = { play(it); toggleFullscreen(true) }
         )
         b.rvChannels.layoutManager = LinearLayoutManager(this)
         b.rvChannels.adapter = adapter
